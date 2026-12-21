@@ -19,19 +19,24 @@ fruits et légumes, œufs crème lait, produits frais, surgelés.
 2. Dans « Build and deployment », choisissez **Deploy from a branch**, branche **main**, dossier **/ (root)**, puis **Save**.
 3. Une à deux minutes plus tard, l'adresse de l'appli s'affiche en haut de la page, par exemple `https://votre-nom.github.io/nos-courses/`.
 
-### 2. Créer la base partagée (Firebase, gratuit)
-1. Allez sur <https://console.firebase.google.com> et connectez-vous avec un compte Google.
-2. **Créer un projet** et appelez-le par exemple « nos-courses ». Google Analytics n'est pas utile.
-3. Menu **Build → Authentication** : cliquez sur **Get started**, ouvrez l'onglet **Sign-in method**, puis activez **Anonymous**.
-4. Menu **Build → Firestore Database** : cliquez sur **Create database**, choisissez la région **europe-west**, puis le **mode production**.
-5. Dans Firestore, ouvrez l'onglet **Rules**. Remplacez tout le texte par le contenu du fichier [`firestore.rules`](firestore.rules), puis cliquez sur **Publish**.
-6. Cliquez sur la roue dentée, puis **Project settings**. Dans « Your apps », cliquez sur l'icône **Web `</>`** et donnez un nom à l'appli. Firebase Hosting n'est pas nécessaire.
-7. Copiez le bloc `const firebaseConfig = { … }` qui s'affiche.
+### 2. Créer le tableur partagé (Google Sheets, gratuit, sans carte bancaire)
+1. Sur un ordinateur, allez sur <https://sheets.new> pour créer un tableur, et nommez-le par exemple « Nos courses ».
+2. Ouvrez le menu **Extensions → Apps Script**.
+3. Effacez le code affiché, puis collez **tout** le contenu du fichier [`apps-script/Code.gs`](apps-script/Code.gs). Cliquez sur l'icône 💾 **Enregistrer**.
+4. Cliquez sur **Déployer → Nouveau déploiement**.
+5. Cliquez sur la roue dentée ⚙️ à côté de « Sélectionner le type », puis choisissez **Application Web**.
+6. Réglez « Exécuter en tant que » sur **Moi** et « Qui a accès » sur **Tout le monde**, puis cliquez sur **Déployer**.
+7. Google demande d'**autoriser l'accès** : choisissez votre compte. Si un écran « Google n'a pas validé cette application » apparaît, cliquez sur **Paramètres avancés**, puis **Accéder à … (non sécurisé)**, puis **Autoriser**. C'est normal : c'est votre propre script, et il ne peut toucher qu'à ce tableur.
+8. Copiez l'**URL de l'application Web**. Elle commence par `https://script.google.com/macros/s/…` et finit par `/exec`.
+
+> L'adresse du script et le lien d'invitation donnent accès à votre liste : ne les partagez qu'entre vous deux.
+> Le tableur se remplit tout seul. L'onglet **menus** liste vos repas par date, pratique pour voir les plats de chaque saison,
+> et vous pouvez le télécharger au format Excel (Fichier → Télécharger). Ne modifiez pas l'onglet **donnees** à la main.
 
 ### 3. Sur le Pixel d'Antoine
 1. Ouvrez l'adresse de l'appli dans **Chrome**, puis menu **⋮ → Ajouter à l'écran d'accueil → Installer**.
 2. Ouvrez l'appli depuis l'écran d'accueil, puis touchez **⚙︎**.
-3. Collez le bloc copié dans « Créer la liste partagée », puis touchez **Créer et partager**.
+3. Collez l'adresse du script dans « Créer la liste partagée », puis touchez **Créer et partager**.
 4. Touchez **Inviter quelqu'un (Sarah)** et envoyez-lui le lien par message.
 
 ### 4. Sur l'iPhone de Sarah
@@ -75,7 +80,9 @@ fruits et légumes, œufs crème lait, produits frais, surgelés.
 
 ## Pour les curieux (technique)
 - Appli web installable (PWA) : HTML, CSS et JavaScript, sans étape de construction. Le service worker `sw.js` la garde en cache pour qu'elle s'ouvre hors ligne.
-- Les données sont stockées sur le téléphone (localStorage) et, en mode partagé, dans Firestore avec cache hors ligne.
-  Chaque élément est un document séparé. Quand deux personnes modifient le même élément, c'est la dernière modification qui l'emporte.
-- `vendor/firebase.js` est construit depuis `build/firebase-entry.js` (`cd build && npm i && npx esbuild firebase-entry.js --bundle --format=esm --minify --outfile=../vendor/firebase.js`).
+- Les données sont stockées sur le téléphone (localStorage). En mode partagé, chaque changement passe par une « boîte d'envoi » locale,
+  puis part vers le script Google Apps Script (`apps-script/Code.gs`), qui le range dans le tableur. Chaque téléphone récupère les changements
+  de l'autre toutes les 20 secondes quand l'appli est ouverte, et à chaque retour du réseau.
+- Chaque élément (plat, repas, coche…) est une ligne séparée. Quand deux personnes modifient le même élément, la dernière modification l'emporte.
+- Après une modification de `apps-script/Code.gs`, il faut le recoller dans Apps Script, puis faire **Déployer → Gérer les déploiements → ✏️ → Nouvelle version**.
 - Après une modification des fichiers, augmentez `VERSION` dans `sw.js` pour que les téléphones prennent la nouvelle version.

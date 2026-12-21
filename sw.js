@@ -1,9 +1,8 @@
 // Garde l'appli en mémoire sur le téléphone pour qu'elle s'ouvre sans réseau.
-const VERSION = 'courses-v1';
+const VERSION = 'courses-v2';
 const FICHIERS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/parse.js', 'js/rayons.js', 'js/util.js',
-  'vendor/firebase.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

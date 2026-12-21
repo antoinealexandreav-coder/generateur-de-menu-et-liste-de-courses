@@ -1,21 +1,30 @@
 // Stockage des données : toujours sur le téléphone (marche hors ligne),
-// et en plus dans Firebase quand la liste est partagée, pour que les deux
-// téléphones se mettent à jour dès qu'il y a du réseau.
+// et en plus dans un tableur Google Sheets quand la liste est partagée.
+// Les changements faits sans réseau attendent dans une « boîte d'envoi »
+// et partent dès que le réseau revient. Les deux téléphones vont chercher
+// régulièrement les changements de l'autre.
 
 export const COLLECTIONS = ['plats', 'ingredients', 'produits', 'semaines', 'repas', 'etats', 'extras'];
 const CLE_DONNEES = 'courses:donnees';
 const CLE_PARTAGE = 'courses:partage';
+const CLE_ENVOI = 'courses:envoi';
+const CLE_CURSEUR = 'courses:curseur';
+const INTERVALLE = 20000; // vérifier les changements de l'autre toutes les 20 s
 
-const etat = Object.fromEntries(COLLECTIONS.map(c => [c, new Map()]));
+// Chaque document a un champ `maj` (date de modification). Un document supprimé
+// est gardé avec `supprime: true` pour que la suppression atteigne l'autre téléphone.
+let etat = Object.fromEntries(COLLECTIONS.map(c => [c, new Map()]));
+let envoi = new Map(); // `${coll}/${id}` → document à envoyer
 const abonnes = new Set();
-let fb = null; // { db, api, foyer }
-let statut = { mode: 'local', connecte: navigator.onLine, erreur: null };
+let statut = { mode: 'local', connecte: navigator.onLine, erreur: null, enAttente: false };
 
+function lireJSON(cle, defaut) {
+  try { return JSON.parse(localStorage.getItem(cle)) ?? defaut; } catch { return defaut; }
+}
 function chargerLocal() {
-  try {
-    const brut = JSON.parse(localStorage.getItem(CLE_DONNEES) || '{}');
-    for (const c of COLLECTIONS) etat[c] = new Map(Object.entries(brut[c] || {}));
-  } catch { /* données illisibles : on repart de zéro */ }
+  const brut = lireJSON(CLE_DONNEES, {});
+  for (const c of COLLECTIONS) etat[c] = new Map(Object.entries(brut[c] || {}));
+  envoi = new Map(Object.entries(lireJSON(CLE_ENVOI, {})));
 }
 let sauvegardePrevue = false;
 function sauverLocal() {
@@ -26,151 +35,167 @@ function sauverLocal() {
     const brut = {};
     for (const c of COLLECTIONS) brut[c] = Object.fromEntries(etat[c]);
     localStorage.setItem(CLE_DONNEES, JSON.stringify(brut));
-  }, 50);
+    localStorage.setItem(CLE_ENVOI, JSON.stringify(Object.fromEntries(envoi)));
+  }, 30);
 }
 let notifPrevue = false;
 function notifier() {
   sauverLocal();
+  statut = { ...statut, enAttente: envoi.size > 0 };
   if (notifPrevue) return;
   notifPrevue = true;
   queueMicrotask(() => { notifPrevue = false; for (const f of abonnes) f(); });
 }
 
 export function surChangement(f) { abonnes.add(f); }
-export function tous(coll) { return [...etat[coll].values()]; }
-export function lire(coll, id) { return etat[coll].get(id) || null; }
+export function tous(coll) { return [...etat[coll].values()].filter(d => !d.supprime); }
+export function lire(coll, id) { const d = etat[coll].get(id); return d && !d.supprime ? d : null; }
 export function getStatut() { return statut; }
 
-export function ecrire(coll, id, donnees) {
-  const doc = { ...donnees, id, maj: Date.now() };
-  etat[coll].set(id, doc);
+function poser(coll, doc) {
+  etat[coll].set(doc.id, doc);
+  if (getPartage()) { envoi.set(`${coll}/${doc.id}`, { coll, doc }); planifierSynchro(800); }
   notifier();
-  if (fb) {
-    const { api, db, foyer } = fb;
-    api.setDoc(api.doc(db, 'foyers', foyer, coll, id), doc).catch(e => erreurSync(e));
-  }
+}
+export function ecrire(coll, id, donnees) {
+  const { supprime, ...reste } = donnees;
+  const doc = { ...reste, id, maj: horodatage() };
+  poser(coll, doc);
   return doc;
 }
 export function modifier(coll, id, champs) {
   return ecrire(coll, id, { ...(lire(coll, id) || {}), ...champs });
 }
 export function supprimer(coll, id) {
-  etat[coll].delete(id);
-  notifier();
-  if (fb) {
-    const { api, db, foyer } = fb;
-    api.deleteDoc(api.doc(db, 'foyers', foyer, coll, id)).catch(e => erreurSync(e));
-  }
+  if (!etat[coll].has(id)) return;
+  poser(coll, { id, supprime: true, maj: horodatage() });
 }
 
-function erreurSync(e) {
-  console.error(e);
-  statut = { ...statut, erreur: e.message || String(e) };
-  notifier();
+// Horodatage strictement croissant sur ce téléphone.
+let dernierMaj = 0;
+function horodatage() { dernierMaj = Math.max(Date.now(), dernierMaj + 1); return dernierMaj; }
+
+// ---------- Synchronisation avec Google Sheets ----------
+
+export function getPartage() { return lireJSON(CLE_PARTAGE, null); }
+
+let minuteur = null, enCours = null, encore = false;
+function planifierSynchro(delai = 0) {
+  clearTimeout(minuteur);
+  minuteur = setTimeout(() => synchroniser().catch(() => {}), delai);
 }
 
-// ---------- Partage ----------
-
-export function getPartage() {
-  try { return JSON.parse(localStorage.getItem(CLE_PARTAGE) || 'null'); } catch { return null; }
-}
-
-async function connecter(partage, { envoyerLocal = false } = {}) {
-  const api = await import('../vendor/firebase.js');
-  const app = api.initializeApp(partage.config);
-  const auth = api.getAuth(app);
-  let db;
+async function appeler(partage, corps) {
+  // text/plain : évite la requête préalable CORS, que Google Apps Script ne gère pas.
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 25000);
   try {
-    db = api.initializeFirestore(app, { localCache: api.persistentLocalCache({ tabManager: api.persistentMultipleTabManager() }) });
-  } catch {
-    db = api.initializeFirestore(app, {});
-  }
-  if (partage.config.emulateur) { // uniquement pour les tests
-    api.connectAuthEmulator(auth, `http://${partage.config.emulateur}:9099`, { disableWarnings: true });
-    api.connectFirestoreEmulator(db, partage.config.emulateur, 8080);
-  }
-  // Attendre l'utilisateur (gardé en mémoire : marche aussi hors ligne après la 1re fois).
-  await new Promise((ok, ko) => {
-    const stop = api.onAuthStateChanged(auth, u => {
-      if (u) { stop(); ok(u); } else api.signInAnonymously(auth).catch(e => { stop(); ko(e); });
+    const r = await fetch(partage.url, {
+      method: 'POST', body: JSON.stringify({ ...corps, foyer: partage.foyer }),
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', signal: ctrl.signal,
     });
-  });
-  fb = { api, db, foyer: partage.foyer };
-  statut = { ...statut, mode: 'partage', erreur: null };
+    const texte = await r.text();
+    let rep;
+    try { rep = JSON.parse(texte); } catch { throw new Error('Réponse inattendue du script. Vérifiez qu’il est déployé pour « Tout le monde ».'); }
+    if (!rep.ok) throw Object.assign(new Error(rep.erreur || 'Erreur du script'), { script: true });
+    return rep;
+  } finally { clearTimeout(t); }
+}
 
-  if (envoyerLocal) {
-    // Copier ce qui existe déjà sur ce téléphone dans la liste partagée.
-    let lot = api.writeBatch(db), n = 0;
-    for (const c of COLLECTIONS) {
-      for (const [id, d] of etat[c]) {
-        lot.set(api.doc(db, 'foyers', partage.foyer, c, id), d);
-        if (++n % 400 === 0) { await lot.commit(); lot = api.writeBatch(db); }
+export async function synchroniser() {
+  const partage = getPartage();
+  if (!partage) return;
+  if (enCours) { encore = true; return enCours; }
+  enCours = (async () => {
+    try {
+      const envoyes = [...envoi.values()];
+      const rep = await appeler(partage, {
+        action: 'synchro',
+        depuis: lireJSON(CLE_CURSEUR, 0),
+        changements: envoyes.map(({ coll, doc }) => ({ coll, id: doc.id, maj: doc.maj, doc })),
+      });
+      // Retirer de la boîte d'envoi ce qui est parti (sauf si modifié entre-temps).
+      for (const { coll, doc } of envoyes) {
+        const cleEnvoi = `${coll}/${doc.id}`;
+        if (envoi.get(cleEnvoi)?.doc.maj === doc.maj) envoi.delete(cleEnvoi);
       }
-    }
-    await lot.commit();
-  }
-
-  for (const c of COLLECTIONS) {
-    api.onSnapshot(api.collection(db, 'foyers', partage.foyer, c), { includeMetadataChanges: true }, snap => {
-      const m = new Map();
-      snap.forEach(d => m.set(d.id, d.data()));
-      // Un instantané vide venant du cache au tout premier lancement ne doit pas effacer l'affichage.
-      if (snap.metadata.fromCache && m.size === 0 && etat[c].size > 0 && !envoyerLocal) return;
-      etat[c] = m;
-      statut = { ...statut, enAttente: snap.metadata.hasPendingWrites };
+      // Appliquer les changements reçus, sauf ceux plus anciens qu'un changement local.
+      for (const { coll, id, doc } of rep.changements || []) {
+        if (!etat[coll]) continue;
+        const local = etat[coll].get(id);
+        if (local && local.maj > doc.maj) continue;
+        etat[coll].set(id, doc);
+      }
+      localStorage.setItem(CLE_CURSEUR, JSON.stringify(rep.curseur || 0));
+      statut = { ...statut, connecte: true, erreur: null };
+    } catch (e) {
+      // Pas de réseau : on réessaiera plus tard, sans afficher d'erreur.
+      statut = e.script || /script/i.test(e.message)
+        ? { ...statut, erreur: e.message }
+        : { ...statut, connecte: false };
+      throw e;
+    } finally {
+      enCours = null;
       notifier();
-    }, e => erreurSync(e));
-  }
-  notifier();
+      if (encore) { encore = false; planifierSynchro(0); }
+    }
+  })();
+  return enCours;
 }
 
 export async function demarrer() {
   chargerLocal();
-  const maj = () => { statut = { ...statut, connecte: navigator.onLine }; notifier(); };
+  for (const c of COLLECTIONS) for (const d of etat[c].values()) dernierMaj = Math.max(dernierMaj, d.maj || 0);
+  const maj = () => { statut = { ...statut, connecte: navigator.onLine }; notifier(); if (navigator.onLine) planifierSynchro(0); };
   addEventListener('online', maj);
   addEventListener('offline', maj);
-  const p = getPartage();
-  if (p) {
+  if (getPartage()) {
     statut.mode = 'partage';
-    connecter(p).catch(e => erreurSync(e));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') planifierSynchro(0); });
+    setInterval(() => { if (document.visibilityState === 'visible') planifierSynchro(0); }, INTERVALLE);
+    planifierSynchro(0);
   }
   notifier();
 }
 
-export function lireConfigFirebase(texte) {
-  // Accepte le bloc copié depuis la console Firebase (const firebaseConfig = {...}) ou du JSON.
-  const cfg = {};
-  for (const k of ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId']) {
-    const m = String(texte).match(new RegExp(`["']?${k}["']?\\s*:\\s*["']([^"']+)["']`));
-    if (m) cfg[k] = m[1];
-  }
-  if (!cfg.apiKey || !cfg.projectId || !cfg.appId) throw new Error('Je ne trouve pas apiKey, projectId et appId dans ce texte.');
-  if (!cfg.authDomain) cfg.authDomain = `${cfg.projectId}.firebaseapp.com`;
-  return cfg;
+export function lireAdresseScript(texte) {
+  const m = String(texte || '').match(/https:\/\/script\.google(?:usercontent)?\.com\/[^\s"'<>]+/);
+  if (!m) throw new Error('Collez l’adresse du script : elle commence par https://script.google.com/macros/s/…');
+  return m[0].replace(/\/(dev|edit)$/, '/exec');
 }
 
-export async function creerPartage(config, foyer) {
-  const p = { config, foyer };
-  await connecter(p, { envoyerLocal: true });
+// Créer la liste partagée à partir de ce téléphone : tout ce qui y est déjà est envoyé.
+export async function creerPartage(url, foyer) {
+  const p = { url, foyer };
+  const changements = [];
+  for (const c of COLLECTIONS) for (const d of etat[c].values()) changements.push({ coll: c, id: d.id, maj: d.maj, doc: d });
+  const rep = await appeler(p, { action: 'creer', changements });
   localStorage.setItem(CLE_PARTAGE, JSON.stringify(p));
+  localStorage.setItem(CLE_CURSEUR, JSON.stringify(rep.curseur || 0));
+  envoi.clear();
+  location.reload();
 }
 
 export async function rejoindrePartage(p) {
+  await appeler(p, { action: 'verifier' }); // échoue si le lien est faux ou sans réseau
   localStorage.setItem(CLE_PARTAGE, JSON.stringify(p));
-  for (const c of COLLECTIONS) etat[c] = new Map();
   localStorage.removeItem(CLE_DONNEES);
+  localStorage.removeItem(CLE_ENVOI);
+  localStorage.setItem(CLE_CURSEUR, '0');
   location.reload();
 }
 
 export function quitterPartage() {
   localStorage.removeItem(CLE_PARTAGE);
+  localStorage.removeItem(CLE_ENVOI);
+  localStorage.removeItem(CLE_CURSEUR);
   location.reload();
 }
 
 export function codeInvitation() {
   const p = getPartage();
   if (!p) return null;
-  const json = JSON.stringify({ c: p.config, f: p.foyer });
+  const json = JSON.stringify({ u: p.url, f: p.foyer });
   return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -181,13 +206,12 @@ export function lireInvitation(texte) {
   code = code.replace(/-/g, '+').replace(/_/g, '/');
   while (code.length % 4) code += '=';
   const o = JSON.parse(decodeURIComponent(escape(atob(code))));
-  if (!o.c || !o.f) throw new Error('Invitation incomplète');
-  return { config: o.c, foyer: o.f };
+  if (!o.u || !o.f) throw new Error('Invitation incomplète');
+  return { url: o.u, foyer: o.f };
 }
 
-// Sauvegarde / restauration manuelle (fichier JSON).
 export function exporter() {
   const brut = {};
-  for (const c of COLLECTIONS) brut[c] = Object.fromEntries(etat[c]);
+  for (const c of COLLECTIONS) brut[c] = Object.fromEntries([...etat[c]].filter(([, d]) => !d.supprime));
   return JSON.stringify(brut, null, 1);
 }

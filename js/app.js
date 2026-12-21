@@ -564,6 +564,8 @@ function vuePartage() {
     return `<section class="carte">
       <h2>Liste partagée ✓</h2>
       <p>Vos téléphones se mettent à jour dès qu’ils ont du réseau. Hors ligne, tout continue de marcher et se synchronise ensuite.</p>
+      <p class="discret">${S.getStatut().erreur ? `⚠ ${esc(S.getStatut().erreur)}` : S.getStatut().enAttente ? 'Des changements attendent le réseau pour partir.' : 'Tout est envoyé.'}</p>
+      <button class="large" id="synchro">Synchroniser maintenant</button>
       <button class="principal large" id="inviter">Inviter quelqu’un (Sarah)</button>
       <details><summary>Code d’invitation</summary><textarea readonly rows="4" id="code-inv">${esc(lienInvitation())}</textarea></details>
     </section>
@@ -585,8 +587,8 @@ function vuePartage() {
     </section>
     <section class="carte">
       <h3>Créer la liste partagée</h3>
-      <p class="discret">Collez la configuration Firebase de votre projet (voir le guide d’installation).</p>
-      <textarea id="config-fb" rows="6" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, … }"></textarea>
+      <p class="discret">Collez l’adresse de votre script Google Sheets (voir le guide d’installation). Ce que vous avez déjà saisi sur ce téléphone sera envoyé dans le tableur.</p>
+      <textarea id="adresse-script" rows="3" placeholder="https://script.google.com/macros/s/…/exec"></textarea>
       <button class="principal" id="creer-partage">Créer et partager</button>
     </section>
     <section class="carte">
@@ -611,33 +613,34 @@ function brancherPartage() {
   if (inv) {
     inv.onclick = async () => {
       const lien = lienInvitation();
-      const texte = `Rejoins notre liste de courses : ouvre ce lien sur ton téléphone. Si l'appli est déjà installée, copie ce lien dans Réglages > Rejoindre.\n${lien}`;
+      const texte = `Rejoins notre liste de courses : ouvre ce lien sur ton téléphone. Si l'appli est déjà installée, colle ce lien dans ⚙︎ > Rejoindre une liste.\n${lien}`;
       if (navigator.share) { try { await navigator.share({ title: 'Nos courses', text: texte }); return; } catch { /* annulé */ } }
       await navigator.clipboard?.writeText(lien).catch(() => {});
       toast('Lien copié : envoyez-le à Sarah par message.');
+    };
+    $('#synchro').onclick = async () => {
+      try { await S.synchroniser(); toast('Synchronisé ✓'); } catch (e) { toast(S.getStatut().erreur || 'Pas de réseau pour l’instant.', 4000); }
     };
     $('#quitter').onclick = () => { if (confirm('Ce téléphone ne recevra plus la liste partagée. Continuer ?')) S.quitterPartage(); };
     return;
   }
   $('#rejoindre').onclick = async () => {
-    try {
-      const p = S.lireInvitation($('#invitation').value);
-      if (confirm('Rejoindre cette liste ? Les données déjà sur ce téléphone seront remplacées par la liste partagée.')) await S.rejoindrePartage(p);
-    } catch { toast('Ce code d’invitation n’est pas valide.'); }
+    let p;
+    try { p = S.lireInvitation($('#invitation').value); } catch { toast('Ce code d’invitation n’est pas valide.'); return; }
+    if (!confirm('Rejoindre cette liste ? Les données déjà sur ce téléphone seront remplacées par la liste partagée.')) return;
+    try { await S.rejoindrePartage(p); } catch (e) { toast('Impossible de rejoindre : ' + (e.script ? e.message : 'pas de réseau ?'), 5000); }
   };
   $('#creer-partage').onclick = async () => {
-    let config;
-    try { config = S.lireConfigFirebase($('#config-fb').value); } catch (e) { toast(e.message); return; }
+    let url;
+    try { url = S.lireAdresseScript($('#adresse-script').value); } catch (e) { toast(e.message, 5000); return; }
     const b = $('#creer-partage');
     b.disabled = true; b.textContent = 'Connexion…';
     try {
-      await S.creerPartage(config, idAleatoire(24));
-      toast('Liste partagée créée ! Invitez maintenant Sarah.');
-      rendre();
+      await S.creerPartage(url, idAleatoire(24));
     } catch (e) {
       console.error(e);
       b.disabled = false; b.textContent = 'Créer et partager';
-      toast('Échec : ' + (e.code || e.message) + '. Vérifiez la configuration et la connexion.', 6000);
+      toast('Échec : ' + (e.script ? e.message : 'le script ne répond pas. Vérifiez l’adresse, le déploiement « Tout le monde » et le réseau.'), 7000);
     }
   };
 }
@@ -744,7 +747,9 @@ async function invitationDansLien() {
     const p = S.lireInvitation(m[1]);
     const actuel = S.getPartage();
     if (actuel && actuel.foyer === p.foyer) { toast('Vous êtes déjà dans cette liste.'); return; }
-    if (confirm('Rejoindre la liste de courses partagée ?')) await S.rejoindrePartage(p);
+    if (confirm('Rejoindre la liste de courses partagée ?')) {
+      try { await S.rejoindrePartage(p); } catch (e) { toast('Impossible de rejoindre : ' + (e.script ? e.message : 'pas de réseau ?'), 5000); }
+    }
   } catch { toast('Lien d’invitation invalide.'); }
 }
 
