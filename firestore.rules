@@ -1,0 +1,12 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Chaque foyer est rangé sous un code secret de 24 caractères,
+    // partagé uniquement par le lien d'invitation.
+    match /foyers/{foyer}/{collection}/{document} {
+      allow read, write: if request.auth != null
+        && foyer.size() >= 20
+        && collection in ['plats', 'ingredients', 'produits', 'semaines', 'repas', 'etats', 'extras'];
+    }
+  }
+}
