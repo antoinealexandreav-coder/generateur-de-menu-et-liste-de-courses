@@ -4,6 +4,8 @@
 // et partent dès que le réseau revient. Les deux téléphones vont chercher
 // régulièrement les changements de l'autre.
 
+import { RAYONS } from './rayons.js';
+
 export const COLLECTIONS = ['plats', 'ingredients', 'produits', 'semaines', 'repas', 'etats', 'extras'];
 const CLE_DONNEES = 'courses:donnees';
 const CLE_PARTAGE = 'courses:partage';
@@ -18,13 +20,64 @@ let envoi = new Map(); // `${coll}/${id}` → document à envoyer
 const abonnes = new Set();
 let statut = { mode: 'local', connecte: navigator.onLine, erreur: null, enAttente: false };
 
+// ---------- Contrôle des données ----------
+// Tout ce qui vient du tableur (ou du stockage du téléphone) est vérifié avant d'être utilisé :
+// une donnée abîmée ou piégée est ignorée au lieu de casser l'appli ou d'injecter du code.
+const RE_ID = /^[a-z0-9][a-z0-9_-]{0,150}$/;
+const RE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const IDS_RAYONS = new Set(RAYONS.map(r => r.id));
+const texte = (v, max = 120) => (typeof v === 'string' ? v.slice(0, max) : '');
+const ident = v => (typeof v === 'string' && RE_ID.test(v) ? v : null);
+const date = v => (typeof v === 'string' && RE_DATE.test(v) ? v : null);
+
+export function assainir(coll, id, doc) {
+  if (!COLLECTIONS.includes(coll) || !ident(id) || !doc || typeof doc !== 'object') return null;
+  const maj = Number.isFinite(doc.maj) ? doc.maj : 0;
+  if (doc.supprime) return { id, supprime: true, maj };
+  const base = { id, maj };
+  switch (coll) {
+    case 'plats': {
+      const nom = texte(doc.nom);
+      if (!nom) return null;
+      const ingredients = Array.isArray(doc.ingredients) ? [...new Set(doc.ingredients.map(ident).filter(Boolean))].slice(0, 100) : [];
+      return { ...base, nom, ingredients };
+    }
+    case 'ingredients':
+    case 'produits': {
+      const nom = texte(doc.nom);
+      if (!nom) return null;
+      return { ...base, nom, rayon: IDS_RAYONS.has(doc.rayon) ? doc.rayon : 'epicerie' };
+    }
+    case 'semaines':
+      if (!date(doc.debut)) return null;
+      return { ...base, debut: doc.debut, creeLe: Number.isFinite(doc.creeLe) ? doc.creeLe : 0 };
+    case 'repas':
+      if (!date(doc.semaine) || !date(doc.date) || !['midi', 'soir'].includes(doc.moment) || !ident(doc.plat)) return null;
+      return { ...base, semaine: doc.semaine, date: doc.date, moment: doc.moment, plat: doc.plat, reste: doc.reste === true };
+    case 'etats':
+      if (!date(doc.semaine) || !ident(doc.article) || !['coche', 'retire'].includes(doc.etat)) return null;
+      return { ...base, semaine: doc.semaine, article: doc.article, etat: doc.etat };
+    case 'extras':
+      if (!date(doc.semaine) || !ident(doc.produit)) return null;
+      return { ...base, semaine: doc.semaine, produit: doc.produit };
+  }
+  return null;
+}
+
 function lireJSON(cle, defaut) {
   try { return JSON.parse(localStorage.getItem(cle)) ?? defaut; } catch { return defaut; }
 }
 function chargerLocal() {
   const brut = lireJSON(CLE_DONNEES, {});
-  for (const c of COLLECTIONS) etat[c] = new Map(Object.entries(brut[c] || {}));
-  envoi = new Map(Object.entries(lireJSON(CLE_ENVOI, {})));
+  for (const c of COLLECTIONS) {
+    etat[c] = new Map();
+    for (const [id, d] of Object.entries(brut[c] || {})) { const ok = assainir(c, id, d); if (ok) etat[c].set(id, ok); }
+  }
+  envoi = new Map();
+  for (const [k, v] of Object.entries(lireJSON(CLE_ENVOI, {}))) {
+    const ok = v && assainir(v.coll, v.doc && v.doc.id, v.doc);
+    if (ok) envoi.set(k, { coll: v.coll, doc: ok });
+  }
 }
 let sauvegardePrevue = false;
 function sauverLocal() {
@@ -77,7 +130,11 @@ function horodatage() { dernierMaj = Math.max(Date.now(), dernierMaj + 1); retur
 
 // ---------- Synchronisation avec Google Sheets ----------
 
-export function getPartage() { return lireJSON(CLE_PARTAGE, null); }
+export function getPartage() {
+  const p = lireJSON(CLE_PARTAGE, null);
+  if (!p || typeof p.foyer !== 'string') return null;
+  try { return { url: lireAdresseScript(p.url), foyer: p.foyer }; } catch { return null; }
+}
 
 let minuteur = null, enCours = null, encore = false;
 function planifierSynchro(delai = 0) {
@@ -134,8 +191,10 @@ export async function synchroniser() {
         if (envoi.get(cleEnvoi)?.doc.maj === doc.maj) envoi.delete(cleEnvoi);
       }
       // Appliquer les changements reçus, sauf ceux plus anciens qu'un changement local.
-      for (const { coll, id, doc } of rep.changements || []) {
-        if (!etat[coll]) continue;
+      for (const ch of Array.isArray(rep.changements) ? rep.changements : []) {
+        const coll = ch && ch.coll, id = ch && ch.id;
+        const doc = assainir(coll, id, ch && ch.doc);
+        if (!doc) continue;
         const local = etat[coll].get(id);
         if (local && local.maj > doc.maj) continue;
         etat[coll].set(id, doc);
@@ -223,8 +282,9 @@ export function lireInvitation(texte) {
   code = code.replace(/-/g, '+').replace(/_/g, '/');
   while (code.length % 4) code += '=';
   const o = JSON.parse(decodeURIComponent(escape(atob(code))));
-  if (!o.u || !o.f) throw new Error('Invitation incomplète');
-  return { url: o.u, foyer: o.f };
+  if (!o.u || typeof o.f !== 'string' || !/^[a-z0-9]{20,64}$/.test(o.f)) throw new Error('Invitation incomplète');
+  // Le lien ne peut pointer que vers un script Google : jamais vers un autre site.
+  return { url: lireAdresseScript(o.u), foyer: o.f };
 }
 
 export function exporter() {

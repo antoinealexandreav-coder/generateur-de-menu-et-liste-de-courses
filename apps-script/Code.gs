@@ -1,4 +1,8 @@
 /**
+ * @OnlyCurrentDoc  Limite les droits du script à CE tableur (pas à vos autres fichiers Google).
+ */
+
+/**
  * Nos courses : point de rendez-vous entre vos téléphones.
  *
  * À coller dans Extensions → Apps Script du tableur, puis à déployer en
@@ -12,6 +16,12 @@
 var ONGLET = 'donnees';
 var ENTETES = ['collection', 'id', 'maj', 'recu', 'resume', 'json'];
 var COLLECTIONS = ['plats', 'ingredients', 'produits', 'semaines', 'repas', 'etats', 'extras'];
+var RE_ID = /^[a-z0-9][a-z0-9_-]{0,150}$/;
+var RE_FOYER = /^[a-z0-9]{20,64}$/;
+var MAX_REQUETE = 2000000;   // 2 Mo par envoi
+var MAX_CHANGEMENTS = 2000;  // éléments par envoi
+var MAX_DOC = 20000;         // caractères par élément
+var MAX_LIGNES = 50000;      // taille maximale du tableur
 
 function doGet() {
   return json_({ ok: true, message: 'Le script Nos courses fonctionne.' });
@@ -19,13 +29,17 @@ function doGet() {
 
 function doPost(e) {
   var verrou = LockService.getScriptLock();
-  verrou.waitLock(20000);
+  var verrouille = false;
   try {
-    var req = JSON.parse(e.postData.contents);
+    var contenu = e && e.postData && e.postData.contents;
+    if (!contenu || contenu.length > MAX_REQUETE) return json_({ ok: false, erreur: 'Requête invalide ou trop grosse.' });
+    var req = JSON.parse(contenu);
+    if (!req || typeof req.foyer !== 'string' || !RE_FOYER.test(req.foyer)) return json_({ ok: false, erreur: 'Code de foyer invalide.' });
+    verrou.waitLock(20000);
+    verrouille = true;
     var props = PropertiesService.getScriptProperties();
     var foyer = props.getProperty('FOYER');
 
-    if (!req.foyer || String(req.foyer).length < 20) return json_({ ok: false, erreur: 'Code de foyer invalide.' });
     if (req.action === 'creer') {
       if (foyer && foyer !== req.foyer) {
         return json_({ ok: false, erreur: 'Ce tableur est déjà utilisé par une autre liste. Rejoignez-la avec le lien d’invitation.' });
@@ -33,7 +47,7 @@ function doPost(e) {
       props.setProperty('FOYER', req.foyer);
       foyer = req.foyer;
     }
-    if (!foyer || foyer !== req.foyer) return json_({ ok: false, erreur: 'Ce lien d’invitation ne correspond pas à ce tableur.' });
+    if (!foyer || !egal_(foyer, req.foyer)) return json_({ ok: false, erreur: 'Ce lien d’invitation ne correspond pas à ce tableur.' });
     if (req.action === 'verifier') return json_({ ok: true });
 
     var feuille = feuille_();
@@ -45,10 +59,18 @@ function doPost(e) {
     var recu = prochainRecu_(props);
     var ajouts = [];
     var modifies = false;
-    (req.changements || []).forEach(function (c) {
-      if (COLLECTIONS.indexOf(c.coll) < 0 || !c.id) return;
+    var liste = Array.isArray(req.changements) ? req.changements : [];
+    if (liste.length > MAX_CHANGEMENTS) return json_({ ok: false, erreur: 'Trop de changements en une fois.' });
+    var limiteMaj = Date.now() + 24 * 3600 * 1000; // une date dans le futur ne peut pas « gagner » pour toujours
+    liste.forEach(function (c) {
+      if (!c || COLLECTIONS.indexOf(c.coll) < 0 || typeof c.id !== 'string' || !RE_ID.test(c.id)) return;
+      if (!c.doc || typeof c.doc !== 'object') return;
+      var docJson = JSON.stringify(c.doc);
+      if (docJson.length > MAX_DOC) return;
+      var maj = Math.min(Number(c.maj) || 0, limiteMaj);
       var cle = c.coll + '/' + c.id;
-      var ligne = [c.coll, String(c.id), Number(c.maj) || 0, recu, resume_(c.coll, c.doc), JSON.stringify(c.doc)];
+      if (index[cle] === undefined && valeurs.length + ajouts.length >= MAX_LIGNES) return;
+      var ligne = [c.coll, c.id, maj, recu, texteSur_(resume_(c.coll, c.doc)), docJson];
       if (index[cle] !== undefined) {
         var existante = valeurs[index[cle]];
         if (Number(existante[2]) > ligne[2]) return;
@@ -77,10 +99,25 @@ function doPost(e) {
     if (modifies) majMenus_(valeurs);
     return json_({ ok: true, curseur: curseur, changements: changements });
   } catch (err) {
-    return json_({ ok: false, erreur: String(err && err.message || err) });
+    console.error(err);
+    return json_({ ok: false, erreur: 'Erreur du script. Réessayez dans un instant.' });
   } finally {
-    verrou.releaseLock();
+    if (verrouille) verrou.releaseLock();
   }
+}
+
+// Comparaison en temps constant du code de foyer.
+function egal_(a, b) {
+  if (a.length !== b.length) return false;
+  var d = 0;
+  for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+// Empêche qu'un nom comme « =IMPORTXML(...) » soit exécuté comme une formule dans le tableur.
+function texteSur_(v) {
+  var t = String(v == null ? '' : v).slice(0, 500);
+  return /^[=+\-@\t\r]/.test(t) ? "'" + t : t;
 }
 
 function feuille_() {
@@ -107,8 +144,8 @@ function resume_(coll, doc) {
   if (!doc) return '';
   if (doc.supprime) return '(supprimé)';
   if (coll === 'repas') return doc.date + ' ' + doc.moment + ' : ' + doc.plat + (doc.reste ? ' (restes)' : '');
-  if (coll === 'plats') return doc.nom + ' : ' + (doc.ingredients || []).join(', ');
-  return doc.nom || doc.debut || doc.etat || doc.produit || '';
+  if (coll === 'plats') return doc.nom + ' : ' + (Array.isArray(doc.ingredients) ? doc.ingredients.join(', ') : '');
+  return String(doc.nom || doc.debut || doc.etat || doc.produit || '');
 }
 
 // Onglet « menus » : date, repas, plat. Pratique pour voir les plats selon les saisons.
@@ -124,7 +161,7 @@ function majMenus_(valeurs) {
     try {
       var r = JSON.parse(valeurs[j][5]);
       if (r.supprime) continue;
-      lignes.push([r.date, r.moment, plats[r.plat] || r.plat, r.reste ? 'oui' : '']);
+      lignes.push([texteSur_(r.date), texteSur_(r.moment), texteSur_(plats[r.plat] || r.plat), r.reste ? 'oui' : '']);
     } catch (e) { /* */ }
   }
   lignes.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : (a[1] === 'midi' ? -1 : 1); });

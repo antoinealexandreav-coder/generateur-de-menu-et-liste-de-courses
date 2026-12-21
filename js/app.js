@@ -116,9 +116,9 @@ function barreSemaine(sem) {
   const liste = semaines();
   const i = liste.findIndex(s => s.id === sem.id);
   return `<div class="semaine">
-    <button class="icone" data-sem="${i > 0 ? liste[i - 1].id : ''}" ${i > 0 ? '' : 'disabled'} aria-label="Semaine précédente">‹</button>
+    <button class="icone" data-sem="${esc(i > 0 ? liste[i - 1].id : '')}" ${i > 0 ? '' : 'disabled'} aria-label="Semaine précédente">‹</button>
     <div class="titre-sem">Semaine du ${esc(libelleDate(sem.debut))}<small>au ${esc(libelleDate(ajouterJours(sem.debut, 6)))}</small></div>
-    <button class="icone" data-sem="${i < liste.length - 1 ? liste[i + 1].id : ''}" ${i < liste.length - 1 ? '' : 'disabled'} aria-label="Semaine suivante">›</button>
+    <button class="icone" data-sem="${esc(i < liste.length - 1 ? liste[i + 1].id : '')}" ${i < liste.length - 1 ? '' : 'disabled'} aria-label="Semaine suivante">›</button>
   </div>`;
 }
 
@@ -145,10 +145,10 @@ function vueMenu() {
     const d = ajouterJours(sem.debut, i);
     const caseRepas = m => {
       const r = parCase.get(`${d}_${m}`);
-      if (!r) return `<button class="case libre" data-case="${d}|${m}"><span class="moment">${m === 'midi' ? 'Midi' : 'Soir'}</span><span class="plat">+ Ajouter</span></button>`;
+      if (!r) return `<button class="case libre" data-case="${esc(d)}|${esc(m)}"><span class="moment">${m === 'midi' ? 'Midi' : 'Soir'}</span><span class="plat">+ Ajouter</span></button>`;
       const p = S.lire('plats', r.plat);
       const manque = !r.reste && p && !(p.ingredients || []).length;
-      return `<button class="case" data-case="${d}|${m}"><span class="moment">${m === 'midi' ? 'Midi' : 'Soir'}</span>
+      return `<button class="case" data-case="${esc(d)}|${esc(m)}"><span class="moment">${m === 'midi' ? 'Midi' : 'Soir'}</span>
         <span class="plat">${r.reste ? '<span class="reste">Restes :</span> ' : ''}${esc(nomPlat(r.plat))}${manque ? ' <span class="alerte" title="Ingrédients à compléter">⚠</span>' : ''}</span></button>`;
     };
     jours += `<div class="jour ${d === aujourdhui() ? 'auj' : ''}"><h3>${esc(libelleDate(d))}</h3>${caseRepas('midi')}${caseRepas('soir')}</div>`;
@@ -241,7 +241,7 @@ function ligneConfirmation(sem, r, i) {
     return `<option value="${d}" ${d === r.date ? 'selected' : ''}>${esc(libelleDate(d))}</option>`;
   }).join('');
   const existant = r.date && r.moment && S.lire('repas', idRepas(sem.id, r.date, r.moment));
-  return `<div class="ligne-conf" data-ligne="${i}">
+  return `<div class="ligne-conf" data-ligne="${esc(i)}">
     <div class="ligne-haut">
       <select name="date">${r.date ? '' : '<option value="">Jour ?</option>'}${optJours}</select>
       <select name="moment">${r.moment ? '' : '<option value="">Repas ?</option>'}
@@ -333,7 +333,7 @@ function vueCourses() {
 
   const extras = new Set(S.tous('extras').filter(e => e.semaine === sem.id).map(e => e.produit));
   const produits = S.tous('produits').sort((a, b) => ordreRayon(a.rayon) - ordreRayon(b.rayon) || a.nom.localeCompare(b.nom, 'fr'));
-  const puces = produits.map(p => `<button class="puce ${extras.has(p.id) ? 'oui' : ''}" data-extra="${p.id}">${extras.has(p.id) ? '✓ ' : ''}${esc(p.nom)}</button>`).join('');
+  const puces = produits.map(p => `<button class="puce ${extras.has(p.id) ? 'oui' : ''}" data-extra="${esc(p.id)}">${extras.has(p.id) ? '✓ ' : ''}${esc(p.nom)}</button>`).join('');
 
   let groupes = '';
   for (const r of RAYONS) {
@@ -344,9 +344,9 @@ function vueCourses() {
     const restants = items.filter(a => a.etat !== 'coche').length;
     groupes += `<section class="rayon ${restants ? '' : 'fini'}"><h3>${esc(r.nom)} <small>${restants ? restants : '✓'}</small></h3>
       ${visibles.map(a => `<div class="article ${a.etat === 'coche' ? 'coche' : ''}">
-        <button class="cocher" data-cocher="${a.id}" aria-label="Cocher ${esc(a.nom)}"><span class="boite">${a.etat === 'coche' ? '✓' : ''}</span>
+        <button class="cocher" data-cocher="${esc(a.id)}" aria-label="Cocher ${esc(a.nom)}"><span class="boite">${a.etat === 'coche' ? '✓' : ''}</span>
           <span class="nom">${esc(a.nom)}${a.pour.size ? `<small>${esc([...a.pour].join(', '))}</small>` : ''}</span></button>
-        <button class="icone plus" data-article="${a.id}" aria-label="Options">⋯</button>
+        <button class="icone plus" data-article="${esc(a.id)}" aria-label="Options">⋯</button>
       </div>`).join('')}</section>`;
   }
 
@@ -360,14 +360,14 @@ function vueCourses() {
     <button class="micro" data-micro="nouvel-article" aria-label="Dicter">🎤</button>
     <button class="principal" id="ajouter-article">+</button>
   </div>
-  <div class="progression"><div style="width:${actifs.length ? Math.round(100 * coches / actifs.length) : 0}%"></div></div>
+  <div class="progression"><div data-pourcent="${actifs.length ? Math.round(100 * coches / actifs.length) : 0}"></div></div>
   <div class="actions-bas">
     <span class="discret">${coches} / ${actifs.length} dans le panier</span>
     <label class="case-a-cocher"><input type="checkbox" id="masquer" ${ui.masquerCoches ? 'checked' : ''}> Masquer cochés</label>
   </div>
   ${groupes || '<section class="carte vide"><p>La liste est vide. Ajoutez des plats au menu ou des produits.</p></section>'}
   ${retires.length ? `<details class="retires"><summary>Déjà à la maison (${retires.length})</summary>
-    ${retires.map(a => `<div class="article"><span class="nom">${esc(a.nom)}</span><button data-remettre="${a.id}">Remettre</button></div>`).join('')}</details>` : ''}
+    ${retires.map(a => `<div class="article"><span class="nom">${esc(a.nom)}</span><button data-remettre="${esc(a.id)}">Remettre</button></div>`).join('')}</details>` : ''}
   ${coches ? '<button class="large" id="tout-decocher">Tout décocher</button>' : ''}`;
 }
 
@@ -376,6 +376,8 @@ function brancherCourses() {
   if (!sem) return;
   brancherSemaine();
   brancherMicros();
+  const barre = $('[data-pourcent]');
+  if (barre) barre.style.width = `${Number(barre.dataset.pourcent) || 0}%`;
   $('#plier-autres').onclick = () => { ui.autresOuvert = !ui.autresOuvert; rendre(); };
   $$('[data-extra]').forEach(b => b.onclick = () => basculerExtra(sem, b.dataset.extra));
   $$('[data-cocher]').forEach(b => b.onclick = () => {
@@ -461,7 +463,7 @@ function vuePlats() {
     ${plats.map(p => {
       const ings = (p.ingredients || []).map(i => infoIngredient(i).nom);
       const n = compte.get(p.id) || 0;
-      return `<button class="carte plat-ligne" data-plat="${p.id}">
+      return `<button class="carte plat-ligne" data-plat="${esc(p.id)}">
         <strong>${esc(p.nom)}</strong> <small class="discret">${n ? `servi ${n} fois` : 'jamais servi'}</small>
         <span class="${ings.length ? 'ings' : 'alerte'}">${ings.length ? esc(ings.join(', ')) : '⚠ Ingrédients à compléter'}</span>
       </button>`;
@@ -489,7 +491,7 @@ async function editerPlat(platId) {
     <label>Nom <input name="nom" value="${esc(p.nom)}"></label>
     <h3>Ingrédients</h3>
     <div class="lignes-rayons">
-      ${ings.map((i, k) => `<div class="ligne-rayon" data-ligne-ing="${k}"><span>${esc(i.nom)}</span>${selectRayon(`rayon-${k}`, i.rayon)}
+      ${ings.map((i, k) => `<div class="ligne-rayon" data-ligne-ing="${esc(k)}"><span>${esc(i.nom)}</span>${selectRayon(`rayon-${k}`, i.rayon)}
         <button class="icone retirer-ing" aria-label="Retirer">×</button><input type="hidden" name="garder-${k}" value="1"></div>`).join('') || '<p class="discret">Aucun ingrédient.</p>'}
     </div>
     <label>Ajouter des ingrédients
@@ -531,8 +533,8 @@ function vueProduits() {
     const items = produits.filter(p => p.rayon === r.id).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     if (!items.length) continue;
     html += `<section class="rayon"><h3>${esc(r.nom)}</h3>${items.map(p => `<div class="article produit">
-      <span class="nom">${esc(p.nom)}</span>${selectRayon('r', p.rayon).replace('<select', `<select data-rayon-produit="${p.id}"`)}
-      <button class="icone" data-suppr-produit="${p.id}" aria-label="Supprimer">🗑</button></div>`).join('')}</section>`;
+      <span class="nom">${esc(p.nom)}</span>${selectRayon('r', p.rayon).replace('<select', `<select data-rayon-produit="${esc(p.id)}"`)}
+      <button class="icone" data-suppr-produit="${esc(p.id)}" aria-label="Supprimer">🗑</button></div>`).join('')}</section>`;
   }
   return html;
 }
