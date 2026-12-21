@@ -90,13 +90,27 @@ async function appeler(partage, corps) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 25000);
   try {
-    const r = await fetch(partage.url, {
+    let r;
+    try {
+      r = await fetch(partage.url, {
       method: 'POST', body: JSON.stringify({ ...corps, foyer: partage.foyer }),
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', signal: ctrl.signal,
-    });
+      });
+    } catch (e) {
+      // Avec du réseau, un refus ici vient presque toujours du réglage « Qui a accès ».
+      if (navigator.onLine && !ctrl.signal.aborted && corps.action !== 'synchro') {
+        throw Object.assign(new Error('Le script refuse la connexion. Dans Apps Script : Déployer → Gérer les déploiements → ✏️, vérifiez « Qui a accès : Tout le monde » (pas « Tout utilisateur disposant d’un compte Google »), puis Déployer.'), { script: true });
+      }
+      throw e;
+    }
     const texte = await r.text();
     let rep;
-    try { rep = JSON.parse(texte); } catch { throw new Error('Réponse inattendue du script. Vérifiez qu’il est déployé pour « Tout le monde ».'); }
+    try { rep = JSON.parse(texte); } catch {
+      let msg = 'Réponse inattendue du script. Vérifiez qu’il est déployé pour « Tout le monde ».';
+      if (/doPost|introuvable|not found/i.test(texte)) msg = 'Le script déployé ne contient pas le code. Recollez Code.gs, enregistrez 💾, puis Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version → Déployer.';
+      else if (/accounts\.google|connexion|sign in/i.test(texte)) msg = 'Le script demande une connexion Google. Réglez « Qui a accès » sur « Tout le monde ».';
+      throw Object.assign(new Error(msg), { script: true });
+    }
     if (!rep.ok) throw Object.assign(new Error(rep.erreur || 'Erreur du script'), { script: true });
     return rep;
   } finally { clearTimeout(t); }
@@ -159,9 +173,12 @@ export async function demarrer() {
 }
 
 export function lireAdresseScript(texte) {
-  const m = String(texte || '').match(/https:\/\/script\.google(?:usercontent)?\.com\/[^\s"'<>]+/);
-  if (!m) throw new Error('Collez l’adresse du script : elle commence par https://script.google.com/macros/s/…');
-  return m[0].replace(/\/(dev|edit)$/, '/exec');
+  const t = String(texte || '').trim();
+  const m = t.match(/https:\/\/script\.google\.com\/(?:a\/[^/\s]+\/)?macros\/s\/[A-Za-z0-9_-]+\/(exec|dev)/);
+  if (m && m[1] === 'dev') throw new Error('C’est l’adresse de test (elle finit par /dev). Prenez l’« URL de l’application Web » du déploiement : elle finit par /exec.');
+  if (m) return m[0];
+  if (/script\.google\.com\/(home|d\/)/.test(t)) throw new Error('C’est l’adresse de l’éditeur de script. Il faut l’« URL de l’application Web » affichée après Déployer → Nouveau déploiement : elle commence par https://script.google.com/macros/s/ et finit par /exec.');
+  throw new Error('Adresse non reconnue. Elle doit commencer par https://script.google.com/macros/s/ et finir par /exec.');
 }
 
 // Créer la liste partagée à partir de ce téléphone : tout ce qui y est déjà est envoyé.

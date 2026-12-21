@@ -632,7 +632,7 @@ function brancherPartage() {
   };
   $('#creer-partage').onclick = async () => {
     let url;
-    try { url = S.lireAdresseScript($('#adresse-script').value); } catch (e) { toast(e.message, 5000); return; }
+    try { url = S.lireAdresseScript($('#adresse-script').value); } catch (e) { alert(e.message); return; }
     const b = $('#creer-partage');
     b.disabled = true; b.textContent = 'Connexion…';
     try {
@@ -640,7 +640,7 @@ function brancherPartage() {
     } catch (e) {
       console.error(e);
       b.disabled = false; b.textContent = 'Créer et partager';
-      toast('Échec : ' + (e.script ? e.message : 'le script ne répond pas. Vérifiez l’adresse, le déploiement « Tout le monde » et le réseau.'), 7000);
+      alert('Échec : ' + (e.script ? e.message : 'le script ne répond pas. Vérifiez le réseau, puis réessayez.'));
     }
   };
 }
