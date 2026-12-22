@@ -1,6 +1,6 @@
 // Garde l'appli en mémoire sur le téléphone pour qu'elle s'ouvre sans réseau.
 // À chaque modification de l'appli, augmenter VERSION (et VERSION_APPLI dans js/app.js).
-const VERSION = 'courses-v8';
+const VERSION = 'courses-v9';
 const FICHIERS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/parse.js', 'js/rayons.js', 'js/util.js',

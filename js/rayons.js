@@ -14,6 +14,25 @@ export const RAYONS = [
 ];
 
 const PAR_DEFAUT = 'epicerie';
+
+// Articles à placer en tête de leur rayon, dans cet ordre (le reste suit par ordre alphabétique).
+const EN_TETE = {
+  cremerie: ['oeuf'],
+};
+
+// Tri des articles : par rayon, puis ceux « en tête », puis par ordre alphabétique.
+export function comparerArticles(a, b) {
+  return ordreRayon(a.rayon) - ordreRayon(b.rayon)
+    || rangEnTete(a.rayon, a.nom) - rangEnTete(b.rayon, b.nom)
+    || a.nom.localeCompare(b.nom, 'fr');
+}
+function rangEnTete(rayon, nom) {
+  const liste = EN_TETE[rayon];
+  if (!liste) return Infinity;
+  const premier = motsCle(nom)[0];
+  const i = liste.indexOf(premier);
+  return i < 0 ? Infinity : i;
+}
 export function nomRayon(id) {
   return (RAYONS.find(r => r.id === id) || RAYONS.find(r => r.id === PAR_DEFAUT)).nom;
 }

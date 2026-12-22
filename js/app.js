@@ -1,9 +1,9 @@
 import * as S from './store.js';
-import { RAYONS, nomRayon, ordreRayon, devinerRayon, rayonReconnu } from './rayons.js';
+import { RAYONS, nomRayon, ordreRayon, devinerRayon, rayonReconnu, comparerArticles } from './rayons.js';
 import { analyserDictee, analyserListe } from './parse.js';
 import { cle, esc, capitaliser, ajouterJours, aujourdhui, libelleDate, idAleatoire, jourSemaine } from './util.js';
 
-const VERSION_APPLI = 8;
+const VERSION_APPLI = 9;
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -77,7 +77,7 @@ function listeCourses(sem) {
     const st = S.lire('etats', `${sem.id}__${a.id}`);
     a.etat = st ? st.etat : null;
   }
-  return [...articles.values()].sort((a, b) => ordreRayon(a.rayon) - ordreRayon(b.rayon) || a.nom.localeCompare(b.nom, 'fr'));
+  return [...articles.values()].sort(comparerArticles);
 }
 
 // ---------- Rendu ----------
@@ -334,7 +334,7 @@ function vueCourses() {
   const retires = articles.filter(a => a.etat === 'retire');
 
   const extras = new Set(S.tous('extras').filter(e => e.semaine === sem.id).map(e => e.produit));
-  const produits = S.tous('produits').sort((a, b) => ordreRayon(a.rayon) - ordreRayon(b.rayon) || a.nom.localeCompare(b.nom, 'fr'));
+  const produits = S.tous('produits').sort(comparerArticles);
   const puces = produits.map(p => `<button class="puce ${extras.has(p.id) ? 'oui' : ''}" data-extra="${esc(p.id)}">${extras.has(p.id) ? '✓ ' : ''}${esc(p.nom)}</button>`).join('');
 
   let groupes = '';
@@ -533,7 +533,7 @@ function vueProduits() {
     </div>
     <button class="large" id="verifier-rayons">Vérifier les rayons de tous les articles</button>`;
   for (const r of RAYONS) {
-    const items = produits.filter(p => p.rayon === r.id).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+    const items = produits.filter(p => p.rayon === r.id).sort(comparerArticles);
     if (!items.length) continue;
     html += `<section class="rayon"><h3>${esc(r.nom)}</h3>${items.map(p => `<div class="article produit">
       <span class="nom">${esc(p.nom)}</span>${selectRayon('r', p.rayon).replace('<select', `<select data-rayon-produit="${esc(p.id)}"`)}
