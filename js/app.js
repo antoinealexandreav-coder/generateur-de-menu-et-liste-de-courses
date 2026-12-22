@@ -741,6 +741,21 @@ function premiersProduits() {
   }
 }
 
+// Ajouts aux produits de base, une fois par téléphone, sans écraser ce qui existe.
+function produitsAjoutes() {
+  const ajouts = [
+    { cleMigration: 'courses:ajout-lapin', produits: ['Nourriture pour lapin', 'Copeaux', 'Foin'], rayon: 'animalerie' },
+  ];
+  for (const a of ajouts) {
+    if (localStorage.getItem(a.cleMigration)) continue;
+    localStorage.setItem(a.cleMigration, '1');
+    for (const nom of a.produits) {
+      const id = cle(nom);
+      if (!S.lire('produits', id)) S.ecrire('produits', id, { nom, rayon: a.rayon });
+    }
+  }
+}
+
 async function invitationDansLien() {
   const m = location.hash.match(/rejoindre=([A-Za-z0-9_-]+)/);
   if (!m) return;
@@ -760,6 +775,7 @@ $('#reglages').onclick = () => changerOnglet('partage');
 S.surChangement(rendre);
 await S.demarrer();
 premiersProduits();
+produitsAjoutes();
 await invitationDansLien();
 rendre();
 

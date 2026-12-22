@@ -2,6 +2,7 @@
 import { motsCle } from './util.js';
 
 export const RAYONS = [
+  { id: 'animalerie', nom: 'Animalerie' },
   { id: 'menage', nom: 'Produits ménagers et hygiène' },
   { id: 'liquides', nom: 'Liquides' },
   { id: 'epicerie', nom: 'Épicerie et produits secs' },
@@ -12,18 +13,20 @@ export const RAYONS = [
   { id: 'surgeles', nom: 'Surgelés' },
 ];
 
+const PAR_DEFAUT = 'epicerie';
 export function nomRayon(id) {
-  return (RAYONS.find(r => r.id === id) || RAYONS[2]).nom;
+  return (RAYONS.find(r => r.id === id) || RAYONS.find(r => r.id === PAR_DEFAUT)).nom;
 }
 export function ordreRayon(id) {
   const i = RAYONS.findIndex(r => r.id === id);
-  return i < 0 ? 2 : i;
+  return i < 0 ? RAYONS.findIndex(r => r.id === PAR_DEFAUT) : i;
 }
 
 // Règles testées dans l'ordre : les plus précises d'abord.
 const REGLES = [
+  ['animalerie', 'foin, copeau, copeaux de bois, litiere, granule, granule pour lapin, croquette, patee, friandise pour, nourriture pour, nourriture du lapin, nourriture pour lapin, aliment pour, granule pour rongeur, paille, croquette pour chat, croquette pour chien'],
   ['surgeles', 'surgele, glace, frite, nugget, poisson pane, poelee, sorbet, cordon bleu'],
-  ['epicerie', 'lait de coco, creme de coco, sauce tomate, coulis de tomate, concentre de tomate, tomate pelee, pulpe de tomate, thon en boite, mais en boite, haricot rouge, pois chiche, lentille, fond de veau, bouillon, sucre, chocolat, pain de mie'],
+  ['epicerie', 'copeaux de chocolat, pepite de chocolat, lait de coco, creme de coco, sauce tomate, coulis de tomate, concentre de tomate, tomate pelee, pulpe de tomate, thon en boite, mais en boite, haricot rouge, pois chiche, lentille, fond de veau, bouillon, sucre, chocolat, pain de mie'],
   ['frais', 'jambon, lardon, chorizo, saumon fume, pate feuilletee, pate brisee, pate sablee, pate a pizza, pate fraiche, gnocchi, ravioli, tortellini, houmous, tofu, surimi, tarama, quiche, bacon, pesto frais, blanc de poulet, knacki, saucisson, rillette, pate de campagne, guacamole'],
   ['menage', 'gel douche, dentifrice, deodorant, shampoing, shampooing, apres shampoing, savon, lessive, adoucissant, liquide vaisselle, pastille lave vaisselle, tablette lave vaisselle, lave vaisselle, eponge, papier toilette, essuie tout, sopalin, sac poubelle, javel, nettoyant, brosse a dent, coton, coton tige, rasoir, mousse a raser, mouchoir, serviette hygienique, tampon, protege slip, creme hydratante, creme solaire, lingette, film alimentaire, papier alu, papier aluminium, papier cuisson, couche'],
   ['liquides', 'eau, eau gazeuse, jus, jus d orange, soda, coca, limonade, biere, vin, cidre, sirop, ice tea, champagne, lait vegetal, lait d amande, lait d avoine, boisson'],

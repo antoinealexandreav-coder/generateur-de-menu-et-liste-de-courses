@@ -1,5 +1,5 @@
 // Garde l'appli en mémoire sur le téléphone pour qu'elle s'ouvre sans réseau.
-const VERSION = 'courses-v4';
+const VERSION = 'courses-v5';
 const FICHIERS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/parse.js', 'js/rayons.js', 'js/util.js',
