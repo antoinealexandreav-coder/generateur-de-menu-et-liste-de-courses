@@ -157,3 +157,11 @@ details summary { cursor: pointer; }
 .ligne-rayon.reclasse label { flex: 1 1 100%; margin: 0; }
 .ligne-rayon.reclasse label small { display: block; color: var(--discret); font-size: 13px; font-weight: 400; }
 .ligne-rayon.reclasse select { width: 100%; }
+.semaines-liste { display: grid; gap: 8px; max-height: 60vh; overflow-y: auto; }
+.semaine-liste { display: block; width: 100%; text-align: left; padding: 10px 12px; }
+.semaine-liste.affichee { border-color: var(--vert); box-shadow: 0 0 0 1px var(--vert); }
+.semaine-liste .titre { display: block; font-weight: 600; }
+.semaine-liste small { display: block; color: var(--discret); font-size: 13px; }
+.semaine-liste .apercu { display: block; font-size: 14px; margin-top: 4px; }
+.etiquette { font-size: 12px; font-weight: 600; background: var(--vert-clair); color: var(--vert); padding: 1px 8px; border-radius: 99px; margin-left: 4px; }
+.etiquette.avenir { background: #fdf0d8; color: var(--ambre); }

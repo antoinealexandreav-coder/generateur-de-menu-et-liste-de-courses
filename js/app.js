@@ -3,7 +3,7 @@ import { RAYONS, nomRayon, ordreRayon, devinerRayon, rayonReconnu, comparerArtic
 import { analyserDictee, analyserListe } from './parse.js';
 import { cle, esc, capitaliser, ajouterJours, aujourdhui, libelleDate, idAleatoire, jourSemaine } from './util.js';
 
-const VERSION_APPLI = 9;
+const VERSION_APPLI = 10;
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -170,7 +170,8 @@ function vueMenu() {
     <span class="discret">${nbRepas} / 14 repas prévus</span>
     <button id="nouvelle-sem">+ Nouvelle semaine</button>
   </div>
-  <button class="principal large" id="vers-courses">Voir la liste de courses →</button>`;
+  <button class="principal large" id="vers-courses">Voir la liste de courses →</button>
+  <button class="large" id="mes-listes">🗂 Mes listes</button>`;
 }
 
 function brancherMenu() {
@@ -183,12 +184,41 @@ function brancherMenu() {
   $$('[data-case]').forEach(b => b.onclick = () => { const [d, m] = b.dataset.case.split('|'); editerCase(d, m); });
   $('#nouvelle-sem').onclick = dialogueNouvelleSemaine;
   $('#vers-courses').onclick = () => changerOnglet('courses');
+  $('#mes-listes').onclick = dialogueMesListes;
 }
 
 function creerSemaine(debut) {
   if (!debut) return;
   if (!S.lire('semaines', debut)) S.ecrire('semaines', debut, { debut, creeLe: Date.now() });
   ui.semaine = debut;
+  changerOnglet('menu');
+}
+
+// Toutes les semaines, de la plus récente à la plus ancienne ; toucher une semaine l'ouvre dans le Menu.
+async function dialogueMesListes() {
+  const auj = aujourdhui();
+  const liste = semaines().reverse();
+  const tousRepas = S.tous('repas');
+  const lignes = liste.map(sem => {
+    const fin = ajouterJours(sem.debut, 6);
+    const repas = tousRepas.filter(r => r.semaine === sem.id).sort((a, b) => a.date.localeCompare(b.date) || (a.moment === 'midi' ? -1 : 1));
+    const plats = [...new Set(repas.filter(r => !r.reste).map(r => nomPlat(r.plat)))];
+    const apercu = plats.slice(0, 4).join(', ') + (plats.length > 4 ? `… (+${plats.length - 4})` : '');
+    const etiquette = sem.debut <= auj && auj <= fin ? '<span class="etiquette">en cours</span>'
+      : sem.debut > auj ? '<span class="etiquette avenir">à venir</span>' : '';
+    return `<button class="semaine-liste ${sem.id === ui.semaine ? 'affichee' : ''}" value="sem:${esc(sem.id)}">
+      <span class="titre">Semaine du ${esc(libelleDate(sem.debut))} ${etiquette}</span>
+      <small>au ${esc(libelleDate(fin))} · ${repas.length} repas</small>
+      <span class="apercu">${plats.length ? esc(apercu) : 'Aucun plat'}</span>
+    </button>`;
+  }).join('');
+  const res = await dialogue(`<h2>Mes listes</h2>
+    ${liste.length ? `<div class="semaines-liste">${lignes}</div>` : '<p class="discret">Aucune semaine pour l’instant.</p>'}
+    <div class="boutons"><button value="annuler">Fermer</button></div>`);
+  if (!res || !res.bouton.startsWith('sem:')) return;
+  const id = res.bouton.slice(4);
+  if (!S.lire('semaines', id)) return;
+  ui.semaine = id;
   changerOnglet('menu');
 }
 
