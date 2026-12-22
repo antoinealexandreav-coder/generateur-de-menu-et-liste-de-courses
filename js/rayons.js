@@ -2,15 +2,15 @@
 import { motsCle } from './util.js';
 
 export const RAYONS = [
-  { id: 'animalerie', nom: 'Animalerie' },
-  { id: 'menage', nom: 'Produits ménagers et hygiène' },
-  { id: 'liquides', nom: 'Liquides' },
-  { id: 'epicerie', nom: 'Épicerie et produits secs' },
-  { id: 'viandes', nom: 'Viandes et poissons' },
-  { id: 'fruits', nom: 'Fruits et légumes' },
-  { id: 'cremerie', nom: 'Crèmerie' },
-  { id: 'frais', nom: 'Charcuterie et produits frais' },
-  { id: 'surgeles', nom: 'Surgelés' },
+  { id: 'animalerie', icone: '🐰', nom: 'Animalerie' },
+  { id: 'menage', icone: '🧴', nom: 'Produits ménagers et hygiène' },
+  { id: 'liquides', icone: '🥤', nom: 'Liquides' },
+  { id: 'epicerie', icone: '🥫', nom: 'Épicerie et produits secs' },
+  { id: 'viandes', icone: '🥩', nom: 'Viandes et poissons' },
+  { id: 'fruits', icone: '🥕', nom: 'Fruits et légumes' },
+  { id: 'cremerie', icone: '🧀', nom: 'Crèmerie' },
+  { id: 'frais', icone: '🥓', nom: 'Charcuterie et produits frais' },
+  { id: 'surgeles', icone: '🧊', nom: 'Surgelés' },
 ];
 
 const PAR_DEFAUT = 'epicerie';

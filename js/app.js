@@ -3,7 +3,7 @@ import { RAYONS, nomRayon, ordreRayon, devinerRayon, rayonReconnu, comparerArtic
 import { analyserDictee, analyserListe } from './parse.js';
 import { cle, esc, capitaliser, ajouterJours, aujourdhui, libelleDate, idAleatoire, jourSemaine } from './util.js';
 
-const VERSION_APPLI = 10;
+const VERSION_APPLI = 11;
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -11,7 +11,6 @@ const ui = {
   onglet: localStorage.getItem('courses:onglet') || 'menu',
   semaine: null,
   masquerCoches: localStorage.getItem('courses:masquer') === '1',
-  autresOuvert: true,
   rechercherPlat: '',
 };
 
@@ -363,9 +362,7 @@ function vueCourses() {
   const coches = actifs.filter(a => a.etat === 'coche').length;
   const retires = articles.filter(a => a.etat === 'retire');
 
-  const extras = new Set(S.tous('extras').filter(e => e.semaine === sem.id).map(e => e.produit));
-  const produits = S.tous('produits').sort(comparerArticles);
-  const puces = produits.map(p => `<button class="puce ${extras.has(p.id) ? 'oui' : ''}" data-extra="${esc(p.id)}">${extras.has(p.id) ? '✓ ' : ''}${esc(p.nom)}</button>`).join('');
+  const nbExtras = S.tous('extras').filter(e => e.semaine === sem.id && S.lire('produits', e.produit)).length;
 
   let groupes = '';
   for (const r of RAYONS) {
@@ -383,10 +380,9 @@ function vueCourses() {
   }
 
   return `${barreSemaine(sem)}
-  <section class="carte autres">
-    <button class="entete-pliable" id="plier-autres">${ui.autresOuvert ? '▾' : '▸'} Autres produits cette semaine ?</button>
-    ${ui.autresOuvert ? `<p class="discret">Touchez ce qu’il faut acheter.</p><div class="puces">${puces || '<span class="discret">Aucun produit enregistré.</span>'}</div>` : ''}
-  </section>
+  <button class="btn-autres" id="autres-produits"><span class="ico">🧺</span>
+    <span class="txt"><strong>Autres produits ${nbExtras ? `<span class="pastille">${nbExtras}</span>` : ''}</strong>
+    <small>Hygiène, animalerie, entretien… Touchez pour parcourir les rayons</small></span><span class="fl">›</span></button>
   <div class="saisie ajout-article">
     <input id="nouvel-article" placeholder="Ajouter un article…" value="${esc(ui.nouvelArticle || '')}">
     <button class="micro" data-micro="nouvel-article" aria-label="Dicter">🎤</button>
@@ -410,8 +406,7 @@ function brancherCourses() {
   brancherMicros();
   const barre = $('[data-pourcent]');
   if (barre) barre.style.width = `${Number(barre.dataset.pourcent) || 0}%`;
-  $('#plier-autres').onclick = () => { ui.autresOuvert = !ui.autresOuvert; rendre(); };
-  $$('[data-extra]').forEach(b => b.onclick = () => basculerExtra(sem, b.dataset.extra));
+  $('#autres-produits').onclick = () => parcoursAutresProduits(sem);
   $$('[data-cocher]').forEach(b => b.onclick = () => {
     const id = `${sem.id}__${b.dataset.cocher}`;
     const st = S.lire('etats', id);
@@ -447,10 +442,104 @@ function brancherCourses() {
   };
 }
 
-function basculerExtra(sem, produit) {
-  const id = `${sem.id}__${produit}`;
-  if (S.lire('extras', id)) S.supprimer('extras', id);
-  else S.ecrire('extras', id, { semaine: sem.id, produit });
+// ---------- Autres produits : parcours rayon par rayon ----------
+// Les choix restent dans la fenêtre jusqu'à « Terminer » ; « Fermer » ou Échap n'enregistre rien
+// (sauf les nouveaux produits créés, gardés dans la base pour les semaines suivantes).
+function parcoursAutresProduits(sem) {
+  const choisis = new Set(S.tous('extras').filter(e => e.semaine === sem.id).map(e => e.produit).filter(id => S.lire('produits', id)));
+  const etapes = RAYONS.filter(r => S.tous('produits').some(p => p.rayon === r.id)).map(r => r.id);
+  if (!etapes.length) {
+    toast('Aucun produit enregistré : ajoutez-en dans l’onglet Produits.', 4000);
+    changerOnglet('produits');
+    return;
+  }
+  let i = 0;
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'parcours';
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', () => dlg.parentNode && dlg.parentNode.removeChild(dlg));
+
+  const barres = () => etapes.map((_, k) => `<span class="${k < i ? 'fait' : k === i ? 'ici' : ''}"></span>`).join('');
+  const afficher = () => {
+    if (i < etapes.length) afficherRayon(); else afficherResume();
+    dlg.scrollTop = 0;
+  };
+
+  const afficherRayon = () => {
+    const r = RAYONS.find(x => x.id === etapes[i]);
+    const produits = S.tous('produits').filter(p => p.rayon === r.id).sort(comparerArticles);
+    dlg.innerHTML = `<h2>Autres produits</h2>
+      <p class="sur">Rayon ${i + 1} sur ${etapes.length}</p><div class="etapes">${barres()}</div>
+      <h3 class="nom-rayon">${r.icone} ${esc(r.nom)}</h3>
+      <div class="choix-liste">${produits.map(p => `<button class="choix ${choisis.has(p.id) ? 'oui' : ''}" data-choix="${esc(p.id)}" aria-pressed="${choisis.has(p.id)}">
+        <span class="boite">${choisis.has(p.id) ? '✓' : ''}</span><span class="nom">${esc(p.nom)}</span></button>`).join('')}</div>
+      <div class="saisie">
+        <input id="parcours-ajout" placeholder="+ Ajouter un produit dans ce rayon">
+        <button class="micro" data-micro="parcours-ajout" aria-label="Dicter">🎤</button>
+        <button class="principal" id="parcours-plus" aria-label="Ajouter">+</button>
+      </div>
+      <div class="nav-etapes">
+        <button id="parcours-prec">${i === 0 ? 'Fermer' : '‹ Précédent'}</button>
+        <button class="principal" id="parcours-suiv">${i === etapes.length - 1 ? 'Voir le résumé ›' : 'Suivant ›'}</button>
+      </div>`;
+    $$('[data-choix]', dlg).forEach(b => b.onclick = () => {
+      const id = b.dataset.choix;
+      if (choisis.has(id)) choisis.delete(id); else choisis.add(id);
+      const oui = choisis.has(id);
+      b.classList.toggle('oui', oui);
+      b.setAttribute('aria-pressed', String(oui));
+      b.querySelector('.boite').textContent = oui ? '✓' : '';
+      if (navigator.vibrate) navigator.vibrate(10);
+    });
+    const champ = $('#parcours-ajout', dlg);
+    const ajouter = () => {
+      for (const nom of analyserListe(champ.value)) {
+        const id = cle(nom);
+        if (!id) continue;
+        if (!S.lire('produits', id)) {
+          S.ecrire('produits', id, { nom, rayon: r.id, ...(devinerRayon(nom) !== r.id ? { rayonManuel: true } : {}) });
+        }
+        choisis.add(id);
+      }
+      afficherRayon();
+      $('#parcours-ajout', dlg).focus();
+    };
+    $('#parcours-plus', dlg).onclick = ajouter;
+    champ.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ajouter(); } };
+    brancherMicros(dlg);
+    $('#parcours-prec', dlg).onclick = () => { if (i === 0) dlg.close(); else { i--; afficher(); } };
+    $('#parcours-suiv', dlg).onclick = () => { i++; afficher(); };
+  };
+
+  const afficherResume = () => {
+    const parRayon = RAYONS
+      .map(r => ({ r, noms: S.tous('produits').filter(p => p.rayon === r.id && choisis.has(p.id)).sort(comparerArticles).map(p => p.nom) }))
+      .filter(x => x.noms.length);
+    const n = parRayon.reduce((t, x) => t + x.noms.length, 0);
+    dlg.innerHTML = `<h2>Autres produits</h2>
+      <p class="sur">Résumé</p><div class="etapes">${barres()}</div>
+      <h3 class="nom-rayon">${n ? `✓ ${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''}` : 'Aucun produit choisi'}</h3>
+      ${parRayon.map(x => `<div class="recap-rayon">${esc(x.r.nom)}</div><div class="recap-item">${x.noms.map(esc).join(' · ')}</div>`).join('')}
+      <div class="nav-etapes">
+        <button id="parcours-prec">‹ Précédent</button>
+        <button class="principal" id="parcours-fin">Terminer ✓</button>
+      </div>`;
+    $('#parcours-prec', dlg).onclick = () => { i--; afficher(); };
+    $('#parcours-fin', dlg).onclick = () => {
+      for (const p of S.tous('produits')) {
+        const id = `${sem.id}__${p.id}`;
+        const existe = !!S.lire('extras', id);
+        if (choisis.has(p.id) && !existe) { S.ecrire('extras', id, { semaine: sem.id, produit: p.id }); S.supprimer('etats', id); }
+        else if (!choisis.has(p.id) && existe) S.supprimer('extras', id);
+      }
+      dlg.close();
+      toast(n ? 'Liste mise à jour ✓' : 'Aucun autre produit cette semaine.');
+    };
+  };
+
+  afficher();
+  dlg.showModal();
 }
 
 async function optionsArticle(sem, articleId) {

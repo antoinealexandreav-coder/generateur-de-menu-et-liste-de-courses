@@ -165,3 +165,26 @@ details summary { cursor: pointer; }
 .semaine-liste .apercu { display: block; font-size: 14px; margin-top: 4px; }
 .etiquette { font-size: 12px; font-weight: 600; background: var(--vert-clair); color: var(--vert); padding: 1px 8px; border-radius: 99px; margin-left: 4px; }
 .etiquette.avenir { background: #fdf0d8; color: var(--ambre); }
+
+/* Bouton « Autres produits » et parcours rayon par rayon */
+.btn-autres { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 14px; margin: 10px 0; border-radius: var(--rayon); }
+.btn-autres .ico { font-size: 28px; }
+.btn-autres .txt { flex: 1; }
+.btn-autres strong { display: block; }
+.btn-autres small { color: var(--discret); font-size: 14px; }
+.btn-autres .fl { font-size: 22px; color: var(--vert); }
+.pastille { background: var(--vert); color: #fff; border-radius: 99px; padding: 1px 8px; font-size: 13px; font-weight: 600; margin-left: 6px; }
+.parcours .sur { color: var(--discret); font-size: 14px; margin: 0; }
+.etapes { display: flex; gap: 4px; margin: 4px 0 12px; }
+.etapes span { flex: 1; height: 6px; border-radius: 99px; background: #e2ddd2; }
+.etapes span.fait { background: var(--vert); }
+.etapes span.ici { background: var(--vert); opacity: .5; }
+.nom-rayon { font-size: 22px; margin: 2px 0 10px; color: var(--vert); }
+.choix-liste { display: grid; gap: 6px; }
+.choix { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 10px 12px; min-height: 52px; }
+.choix.oui { border-color: var(--vert); background: var(--vert-clair); }
+.choix.oui .boite { background: var(--vert); border-color: var(--vert); }
+.nav-etapes { display: flex; gap: 8px; margin-top: 14px; }
+.nav-etapes button { flex: 1; }
+.recap-rayon { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--vert); margin: 10px 0 2px; font-weight: 600; }
+.recap-item { padding: 4px 0 4px 4px; }
