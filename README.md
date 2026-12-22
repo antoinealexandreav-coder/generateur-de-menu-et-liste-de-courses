@@ -7,8 +7,8 @@ Appli pour téléphone (Pixel et iPhone) qui sert à :
 - **produire la liste de courses**, triée par rayon, **qui marche sans réseau**, qu'on coche au fur et à mesure ;
 - **la partager avec Sarah** : chacun écrit de son côté, et les téléphones se mettent à jour dès qu'il y a du réseau.
 
-Ordre des rayons : produits ménagers et hygiène, liquides, épicerie et produits secs, viandes et poissons,
-fruits et légumes, œufs crème lait, produits frais, surgelés.
+Ordre des rayons : animalerie, produits ménagers et hygiène, liquides, épicerie et produits secs, viandes et poissons,
+fruits et légumes, crèmerie, charcuterie et produits frais, surgelés.
 
 ---
 
