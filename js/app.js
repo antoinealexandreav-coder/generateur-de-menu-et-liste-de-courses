@@ -1,9 +1,9 @@
 import * as S from './store.js';
-import { RAYONS, nomRayon, ordreRayon, devinerRayon } from './rayons.js';
+import { RAYONS, nomRayon, ordreRayon, devinerRayon, rayonReconnu } from './rayons.js';
 import { analyserDictee, analyserListe } from './parse.js';
 import { cle, esc, capitaliser, ajouterJours, aujourdhui, libelleDate, idAleatoire, jourSemaine } from './util.js';
 
-const VERSION_APPLI = 7;
+const VERSION_APPLI = 8;
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -43,8 +43,9 @@ function garantirIngredient(nom, rayon) {
   const id = cle(nom);
   if (!id) return null;
   const ex = S.lire('ingredients', id);
-  if (!ex) S.ecrire('ingredients', id, { nom: capitaliser(nom), rayon: rayon || devinerRayon(nom) });
-  else if (rayon && ex.rayon !== rayon) S.modifier('ingredients', id, { rayon });
+  const manuel = !!rayon && rayon !== devinerRayon(nom);
+  if (!ex) S.ecrire('ingredients', id, { nom: capitaliser(nom), rayon: rayon || devinerRayon(nom), ...(manuel ? { rayonManuel: true } : {}) });
+  else if (rayon && ex.rayon !== rayon) S.modifier('ingredients', id, { rayon, rayonManuel: true });
   return id;
 }
 
@@ -437,8 +438,8 @@ async function optionsArticle(sem, articleId) {
     </div>`);
   if (!res) return;
   if (res.bouton === 'ok') {
-    if (S.lire('ingredients', articleId)) S.modifier('ingredients', articleId, { rayon: res.form.rayon });
-    if (S.lire('produits', articleId)) S.modifier('produits', articleId, { rayon: res.form.rayon });
+    if (S.lire('ingredients', articleId)) S.modifier('ingredients', articleId, { rayon: res.form.rayon, rayonManuel: true });
+    if (S.lire('produits', articleId)) S.modifier('produits', articleId, { rayon: res.form.rayon, rayonManuel: true });
   } else if (res.bouton === 'retirer') {
     S.ecrire('etats', `${sem.id}__${articleId}`, { semaine: sem.id, article: articleId, etat: 'retire' });
   } else if (res.bouton === 'enlever') {
@@ -512,7 +513,7 @@ async function editerPlat(platId) {
   const garder = [];
   ings.forEach((i, k) => {
     if (res.form[`garder-${k}`] !== '1') return;
-    if (S.lire('ingredients', i.id) && res.form[`rayon-${k}`] !== i.rayon) S.modifier('ingredients', i.id, { rayon: res.form[`rayon-${k}`] });
+    if (S.lire('ingredients', i.id) && res.form[`rayon-${k}`] !== i.rayon) S.modifier('ingredients', i.id, { rayon: res.form[`rayon-${k}`], rayonManuel: true });
     garder.push(i.id);
   });
   S.modifier('plats', platId, { nom: capitaliser(res.form.nom.trim() || p.nom), ingredients: garder });
@@ -529,7 +530,8 @@ function vueProduits() {
       <input id="nouveau-produit" placeholder="Nouveau produit…">
       <button class="micro" data-micro="nouveau-produit" aria-label="Dicter">🎤</button>
       <button class="principal" id="ajouter-produit">+</button>
-    </div>`;
+    </div>
+    <button class="large" id="verifier-rayons">Vérifier les rayons de tous les articles</button>`;
   for (const r of RAYONS) {
     const items = produits.filter(p => p.rayon === r.id).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     if (!items.length) continue;
@@ -551,8 +553,9 @@ function brancherProduits() {
     champ.value = '';
   };
   $('#ajouter-produit').onclick = ajouter;
+  $('#verifier-rayons').onclick = () => verifierRayons(true);
   champ.onkeydown = e => { if (e.key === 'Enter') ajouter(); };
-  $$('[data-rayon-produit]').forEach(s => s.onchange = () => S.modifier('produits', s.dataset.rayonProduit, { rayon: s.value }));
+  $$('[data-rayon-produit]').forEach(s => s.onchange = () => S.modifier('produits', s.dataset.rayonProduit, { rayon: s.value, rayonManuel: true }));
   $$('[data-suppr-produit]').forEach(b => b.onclick = () => {
     const p = S.lire('produits', b.dataset.supprProduit);
     if (p && confirm(`Supprimer « ${p.nom} » ?`)) S.supprimer('produits', p.id);
@@ -744,6 +747,60 @@ function premiersProduits() {
   }
 }
 
+// ---------- Vérification des rayons ----------
+// Propose de reclasser les articles dont le rayon ne correspond plus aux règles
+// (après l'ajout ou le renommage d'un rayon). Les rayons choisis à la main ne sont pas proposés.
+function changementsDeRayon() {
+  const liste = [];
+  for (const coll of ['ingredients', 'produits']) {
+    for (const d of S.tous(coll)) {
+      if (d.rayonManuel) continue;
+      const propose = rayonReconnu(d.nom);
+      if (propose && propose !== d.rayon) liste.push({ coll, id: d.id, nom: d.nom, actuel: d.rayon, propose });
+    }
+  }
+  // Un même article peut exister comme ingrédient et comme produit : une seule ligne.
+  const vus = new Set();
+  return liste.filter(c => (vus.has(c.id) ? false : vus.add(c.id)))
+    .sort((a, b) => ordreRayon(a.propose) - ordreRayon(b.propose) || a.nom.localeCompare(b.nom, 'fr'));
+}
+
+async function verifierRayons(demandeParUtilisateur = false) {
+  const liste = changementsDeRayon();
+  if (!liste.length) { if (demandeParUtilisateur) toast('Tous les articles sont dans le bon rayon ✓'); return; }
+  const res = await dialogue(`<h2>Ranger les articles</h2>
+    <p class="discret">Ces articles semblent mal rangés. Décochez ceux que vous voulez laisser où ils sont, ou choisissez un autre rayon.</p>
+    <div class="lignes-rayons">${liste.map((c, i) => `<div class="ligne-rayon reclasse">
+      <label class="case-a-cocher"><input type="checkbox" name="ok-${i}" checked> <span><strong>${esc(c.nom)}</strong><small>${esc(nomRayon(c.actuel))} →</small></span></label>
+      ${selectRayon(`rayon-${i}`, c.propose)}</div>`).join('')}</div>
+    <div class="boutons"><button value="annuler">Plus tard</button><button class="principal" value="ok">Ranger</button></div>`);
+  if (!res || res.bouton !== 'ok') return;
+  let n = 0;
+  liste.forEach((c, i) => {
+    const rayon = res.form[`rayon-${i}`];
+    const coches = res.form[`ok-${i}`];
+    for (const coll of ['ingredients', 'produits']) {
+      if (!S.lire(coll, c.id)) continue;
+      // Décoché : on garde le rayon actuel et on ne le propose plus.
+      if (!coches) S.modifier(coll, c.id, { rayonManuel: true });
+      else S.modifier(coll, c.id, { rayon, ...(rayon !== c.propose ? { rayonManuel: true } : {}) });
+    }
+    if (coches) n++;
+  });
+  toast(`${n} article${n > 1 ? 's' : ''} rangé${n > 1 ? 's' : ''} ✓`);
+}
+
+function verificationApresMiseAJour() {
+  const cleVerif = 'courses:verif-rayons-v7';
+  if (localStorage.getItem(cleVerif)) return;
+  // On laisse le temps à la synchronisation de récupérer les données de l'autre téléphone.
+  setTimeout(() => {
+    if (document.querySelector('dialog')) return;
+    localStorage.setItem(cleVerif, '1');
+    verifierRayons(false);
+  }, 4000);
+}
+
 // Ajouts aux produits de base, une fois par téléphone, sans écraser ce qui existe.
 function produitsAjoutes() {
   const ajouts = [
@@ -779,6 +836,7 @@ S.surChangement(rendre);
 await S.demarrer();
 premiersProduits();
 produitsAjoutes();
+verificationApresMiseAJour();
 await invitationDansLien();
 rendre();
 

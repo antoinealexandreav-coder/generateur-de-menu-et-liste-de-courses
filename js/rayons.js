@@ -47,6 +47,11 @@ function contient(mots, kw) {
 
 // Devine le rayon d'un article à partir de son nom.
 export function devinerRayon(nom) {
+  return rayonReconnu(nom) || 'epicerie';
+}
+
+// Le rayon trouvé grâce à un mot connu, ou null si aucun mot n'est reconnu.
+export function rayonReconnu(nom) {
   const mots = motsCle(nom);
   // On cherche la correspondance la plus longue, en cas d'égalité la première règle.
   let meilleur = null, longueur = 0;
@@ -55,5 +60,5 @@ export function devinerRayon(nom) {
       if (kw.length > longueur && contient(mots, kw)) { meilleur = rayon; longueur = kw.length; }
     }
   }
-  return meilleur || 'epicerie';
+  return meilleur;
 }

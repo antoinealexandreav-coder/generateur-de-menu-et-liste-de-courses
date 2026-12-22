@@ -153,3 +153,7 @@ details summary { cursor: pointer; }
   background: var(--vert); color: #fff; border: none; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,.2);
 }
 .version { text-align: center; }
+.ligne-rayon.reclasse { flex-wrap: wrap; }
+.ligne-rayon.reclasse label { flex: 1 1 100%; margin: 0; }
+.ligne-rayon.reclasse label small { display: block; color: var(--discret); font-size: 13px; font-weight: 400; }
+.ligne-rayon.reclasse select { width: 100%; }

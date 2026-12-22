@@ -46,7 +46,7 @@ export function assainir(coll, id, doc) {
     case 'produits': {
       const nom = texte(doc.nom);
       if (!nom) return null;
-      return { ...base, nom, rayon: IDS_RAYONS.has(doc.rayon) ? doc.rayon : 'epicerie' };
+      return { ...base, nom, rayon: IDS_RAYONS.has(doc.rayon) ? doc.rayon : 'epicerie', ...(doc.rayonManuel === true ? { rayonManuel: true } : {}) };
     }
     case 'semaines':
       if (!date(doc.debut)) return null;
