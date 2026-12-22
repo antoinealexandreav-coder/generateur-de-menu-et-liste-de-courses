@@ -85,4 +85,4 @@ fruits et légumes, crèmerie, charcuterie et produits frais, surgelés.
   de l'autre toutes les 20 secondes quand l'appli est ouverte, et à chaque retour du réseau.
 - Chaque élément (plat, repas, coche…) est une ligne séparée. Quand deux personnes modifient le même élément, la dernière modification l'emporte.
 - Après une modification de `apps-script/Code.gs`, il faut le recoller dans Apps Script, puis faire **Déployer → Gérer les déploiements → ✏️ → Nouvelle version**.
-- Après une modification des fichiers, augmentez `VERSION` dans `sw.js` pour que les téléphones prennent la nouvelle version.
+- Après une modification des fichiers, augmentez `VERSION` dans `sw.js` **et** `VERSION_APPLI` dans `js/app.js`. À l'ouverture suivante, les téléphones affichent un bandeau « Nouvelle version disponible ». Le numéro de version est visible en bas de l'écran ⚙︎.

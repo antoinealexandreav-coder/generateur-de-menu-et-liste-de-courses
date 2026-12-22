@@ -3,6 +3,7 @@ import { RAYONS, nomRayon, ordreRayon, devinerRayon } from './rayons.js';
 import { analyserDictee, analyserListe } from './parse.js';
 import { cle, esc, capitaliser, ajouterJours, aujourdhui, libelleDate, idAleatoire, jourSemaine } from './util.js';
 
+const VERSION_APPLI = 7;
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -575,7 +576,8 @@ function vuePartage() {
       <h3>Sauvegarde</h3>
       <button id="exporter">Télécharger une sauvegarde</button>
     </section>
-    <section class="carte"><button class="danger" id="quitter">Ne plus partager sur ce téléphone</button></section>`;
+    <section class="carte"><button class="danger" id="quitter">Ne plus partager sur ce téléphone</button></section>
+    <p class="discret version">Version ${VERSION_APPLI}</p>`;
   }
   return `<section class="carte">
       <h2>Partager avec Sarah</h2>
@@ -596,7 +598,8 @@ function vuePartage() {
     <section class="carte">
       <h3>Sauvegarde</h3>
       <button id="exporter">Télécharger une sauvegarde</button>
-    </section>`;
+    </section>
+    <p class="discret version">Version ${VERSION_APPLI}</p>`;
 }
 
 function lienInvitation() {
@@ -779,7 +782,27 @@ produitsAjoutes();
 await invitationDansLien();
 rendre();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Mises à jour : le téléphone vérifie s'il existe une nouvelle version à chaque ouverture,
+// puis propose de l'installer d'une touche.
+if ('serviceWorker' in navigator) {
+  const avaitUneVersion = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (avaitUneVersion) bandeauMiseAJour();
+  });
+}
+
+function bandeauMiseAJour() {
+  if ($('#maj')) return;
+  const b = document.createElement('button');
+  b.id = 'maj';
+  b.className = 'bandeau-maj';
+  b.textContent = '✨ Nouvelle version disponible : touchez pour l’installer';
+  b.onclick = () => location.reload();
+  document.body.appendChild(b);
+}
 
 // Exposé pour les tests.
 window.__courses = { S, jourSemaine };

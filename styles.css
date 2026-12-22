@@ -148,3 +148,8 @@ dialog h2 { margin: 0 0 8px; font-size: 20px; }
 }
 #toast.visible { opacity: 1; transform: translate(-50%, 0); }
 details summary { cursor: pointer; }
+.bandeau-maj {
+  position: fixed; left: 12px; right: 12px; top: calc(8px + env(safe-area-inset-top)); z-index: 30;
+  background: var(--vert); color: #fff; border: none; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,.2);
+}
+.version { text-align: center; }
